@@ -39,3 +39,20 @@ export function isEditorialHeading(line: string): boolean {
 export function isStandaloneMetric(line: string): boolean {
   return /^(?:[+−-]?\d[\d,]*(?:\.\d+)?\s*(?:万?吨|万吨|亿吨|亿元|万元|元\/吨|%|％|倍|kg|mm|t))$/i.test(line.trim());
 }
+
+/** A copied source badge is not a bibliographic citation. Only recognize standalone
+ * domains or trailing badges after a sentence, never ordinary domains in prose. */
+export function findCopiedSourceSuffix(text: string): { start: number; end: number; domain: string; hasCounter: boolean } | null {
+  const pattern = new RegExp("(^|[\\s。！？；])("+domain+")("+counter+")?[\\s\\u200b]*$", "i");
+  const match = pattern.exec(text);
+  if (!match) return null;
+  const start = match.index + match[1].length;
+  const before = text.slice(0, start).trim();
+  if (!match[3] && before && !/[。！？；]$/.test(before)) return null;
+  if (before && /https?:\/\/$/i.test(before)) return null;
+  return { start, end: text.length, domain: match[2].toLowerCase(), hasCounter: Boolean(match[3]) };
+}
+
+export function isCopiedCounterOnly(text: string): boolean {
+  return /^[\s\u200b]*\\?[+＋][\s\u200b]*\d{1,3}[\s\u200b]*$/.test(text);
+}

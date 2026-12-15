@@ -31,7 +31,7 @@ import { detectPlainTextTitle } from "@/lib/editor/title-detection";
 import { closesFence, findMarkdownTitle, readAtxHeading, readFence, readMarkdownListItem, readMarkdownTable, readSetextHeading } from "@/lib/editor/markdown-structure";
 import { importDocumentFile } from "@/lib/editor/document-import";
 import { readSourceLineRanges, type SourceRange } from "@/lib/editor/source-navigation";
-import { isRepeatedByline, isEditorialHeading, isStandaloneMetric, normalizeCopiedCitationCounter } from "@/lib/editor/editorial-delivery-policy";
+import { isRepeatedByline, isEditorialHeading, isStandaloneMetric } from "@/lib/editor/editorial-delivery-policy";
 import { writeRichClipboard } from "@/lib/editor/wechat-adapter";
 import { auditWechatArticle, summarizeWechatAudit, type WechatAuditIssue } from "@/lib/editor/wechat-audit";
 import { prepareWechatDelivery, type WechatDelivery } from "@/lib/editor/wechat-export";
@@ -559,7 +559,7 @@ function parseArticle(markdown: string) {
     const explicitBreak = rawLine.endsWith("  ") || /(?<!\\)\\$/.test(rawLine);
     if (paragraphBegin < 0) paragraphBegin = lineIndex;
     paragraphLast = lineIndex;
-    paragraph.push(normalizeCopiedCitationCounter(explicitBreak ? line.replace(/(?<!\\)\\$/, "") + "<br>" : line));
+    paragraph.push(explicitBreak ? line.replace(/(?<!\\)\\$/, "") + "<br>" : line);
   }
   if (codeFence) blocks.push({ type: "code", language: codeFence.language, code: codeFence.lines.join("\n"), sourceRange: sourceSpan(codeFence.startLine, lines.length - 1) });
   flush();

@@ -36,3 +36,17 @@ test("rich source links and escaped counters are preserved without UI noise", ()
   assert.equal(policy.isMetricLabel("同比增长"), true);
   assert.equal(policy.isMetricLabel("市场增长仍然面临挑战。"), false);
 });
+
+test("relocation recognizes badges, not ordinary domain prose", () => {
+  const input = "增幅12.9%。 m.mysteel.com +1";
+  const suffix = policy.findCopiedSourceSuffix(input);
+  assert.equal(suffix.domain, "m.mysteel.com");
+  assert.equal(input.slice(0, suffix.start).trim(), "增幅12.9%。");
+  assert.equal(suffix.hasCounter, true);
+  assert.equal(policy.findCopiedSourceSuffix("m.mysteel.com").domain, "m.mysteel.com");
+  assert.equal(policy.findCopiedSourceSuffix("增幅12.9%。 m.mysteel.com").hasCounter, false);
+  assert.equal(policy.findCopiedSourceSuffix("请访问 m.mysteel.com"), null);
+  assert.equal(policy.findCopiedSourceSuffix("增长 +1 吨"), null);
+  assert.equal(policy.isCopiedCounterOnly("＋1"), true);
+  assert.equal(policy.isCopiedCounterOnly("+1 吨"), false);
+});

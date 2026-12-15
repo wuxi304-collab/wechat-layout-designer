@@ -1,4 +1,4 @@
-import { copiedCitationCounterRanges, isMetricLabel, isRepeatedByline, isStandaloneMetric } from "./editorial-delivery-policy";
+import { findCopiedSourceSuffix, isCopiedCounterOnly, isMetricLabel, isRepeatedByline, isStandaloneMetric } from "./editorial-delivery-policy";
 import { applyWechatTimelineTextSafety, findWechatFlowLayoutRisks, findWechatTimelineTextRisks, inlineWechatSafeStyles } from "./wechat-adapter";
 
 type DeliverySettings = {
@@ -77,35 +77,101 @@ ${fragment}
 </html>`;
 }
 
-// Final DOM pass also covers split spans, rich hyperlinks and escaped Markdown.
-function stripCopiedCitationCounters(root: HTMLElement): number {
-  let removed = 0;
-  root.querySelectorAll<HTMLElement>("p,li,figcaption,h2,h3").forEach((block) => {
-    if (block.closest("pre,code") || block.querySelector("p,li,code")) return;
+type CollectedSource = { domain: string; url?: string };
+
+function relocateCopiedSources(root: HTMLElement): { sources: CollectedSource[]; missingIdentities: boolean } {
+  const sources: CollectedSource[] = [];
+  let missingIdentities = false;
+  const blocks = Array.from(root.children).filter((node): node is HTMLElement => node.tagName === "P");
+  for (const block of blocks) {
+    // Formal source captions and inline code are intentionally preserved.
+    if (!root.contains(block) || block.querySelector("code") || /^(?:数据来源|资料来源|图片来源|来源)\s*[：:]/.test(block.textContent?.trim() ?? "")) continue;
     const walker = block.ownerDocument.createTreeWalker(block, 4);
     const nodes: Text[] = [];
     let next: Node | null;
     while ((next = walker.nextNode())) nodes.push(next as Text);
     const text = nodes.map((node) => node.data).join("");
-    for (const match of copiedCitationCounterRanges(text).reverse()) {
-      let offset = 0;
-      let start: { node: Text; offset: number } | undefined;
-      let end: { node: Text; offset: number } | undefined;
-      for (const node of nodes) {
-        const limit = offset + node.data.length;
-        if (!start && match.start >= offset && match.start <= limit) start = { node, offset: match.start - offset };
-        if (!end && match.end >= offset && match.end <= limit) end = { node, offset: match.end - offset };
-        offset = limit;
+    const suffix = findCopiedSourceSuffix(text);
+    if (!suffix) continue;
+    // Recover the actual link from the DOM; a bare domain never becomes an invented article URL.
+    let url: string | undefined;
+    let offset = 0;
+    let start: { node: Text; offset: number } | undefined;
+    let end: { node: Text; offset: number } | undefined;
+    for (const node of nodes) {
+      const limit = offset + node.data.length;
+      if (suffix.start >= offset && suffix.start < limit && !start) start = { node, offset: suffix.start - offset };
+      if (suffix.end > offset && suffix.end <= limit && !end) end = { node, offset: suffix.end - offset };
+      if (limit > suffix.start && offset < suffix.end) {
+        const link = node.parentElement?.closest("a")?.getAttribute("href");
+        if (link && /^https?:\/\//i.test(link)) {
+          try {
+            const parsed = new URL(link);
+            const host = parsed.hostname.toLowerCase();
+            if (host === suffix.domain || host.endsWith("." + suffix.domain) || suffix.domain.endsWith("." + host)) url ??= parsed.href;
+          } catch { /* invalid URL is not a source link */ }
+        }
       }
-      if (!start || !end) continue;
-      const range = block.ownerDocument.createRange();
-      range.setStart(start.node, start.offset);
-      range.setEnd(end.node, end.offset);
-      range.deleteContents();
-      removed++;
+      offset = limit;
     }
-  });
-  return removed;
+    if (!start || !end) continue;
+    const sibling = block.nextElementSibling;
+    if (!suffix.hasCounter && sibling?.tagName === "P" && isCopiedCounterOnly(sibling.textContent ?? "")) {
+      sibling.remove();
+      missingIdentities = true;
+    }
+    if (suffix.hasCounter) missingIdentities = true;
+    const range = block.ownerDocument.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    range.deleteContents();
+    if (!block.textContent?.trim() && !block.querySelector("img")) block.remove();
+    sources.push({ domain: suffix.domain, url });
+  }
+  return { sources, missingIdentities };
+}
+
+function appendCollectedSources(body: HTMLElement, sources: CollectedSource[], ink: string) {
+  if (!sources.length) return;
+  const existing = body.querySelector<HTMLElement>('section[aria-label="参考资料"]');
+  const existingLinks = new Set(Array.from(existing?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []).map((link) => link.href));
+  const unique = new Map<string, CollectedSource>();
+  for (const item of sources) {
+    if (item.url && existingLinks.has(item.url)) continue;
+    if (!item.url && Array.from(existingLinks).some((link) => {
+      try { return new URL(link).hostname.toLowerCase() === item.domain; } catch { return false; }
+    })) continue;
+    if (item.url) unique.delete(item.domain);
+    else if (Array.from(unique.values()).some((source) => source.domain === item.domain && source.url)) continue;
+    unique.set(item.url ?? item.domain, item);
+  }
+  if (!unique.size) return;
+  const doc = body.ownerDocument;
+  const section = existing ?? doc.createElement("section");
+  if (!existing) {
+    section.setAttribute("aria-label", "参考资料");
+    section.style.cssText = "margin:22px 0 12px;padding:14px 0 0;border-top:1px solid #d9dfe3;";
+    const heading = doc.createElement("h2");
+    heading.textContent = "参考资料";
+    heading.style.cssText = "font-size:17px;font-weight:700;line-height:1.5;margin:0 0 8px;color:" + ink + ";";
+    section.append(heading);
+  }
+  for (const item of unique.values()) {
+    const p = doc.createElement("p");
+    p.style.cssText = "font-size:13px;line-height:1.6;margin:0 0 6px;color:#68737c;overflow-wrap:anywhere;";
+    if (item.url) {
+      const link = doc.createElement("a");
+      link.href = item.url;
+      link.textContent = item.domain;
+      link.style.cssText = "color:#465b70;text-decoration:underline;";
+      p.append(link);
+    } else {
+      p.textContent = item.domain + "（原文链接待核）";
+    }
+    section.append(p);
+  }
+  // Reference section stays at the end of article content, before the fixed brand footer.
+  body.append(section);
 }
 
 // Input is the article rendered from our Markdown AST, never arbitrary user HTML.
@@ -132,7 +198,7 @@ export function prepareWechatDelivery(source: HTMLElement, settings: DeliverySet
   body.style.cssText = flowStyles;
   exportRoot.append(body);
   // 核心语义在交付 HTML 内直接声明，不依赖预览容器、外部样式或主题选择壳。
-  const removedCounters = stripCopiedCitationCounters(body);
+  const relocated = relocateCopiedSources(body);
   const children = Array.from(body.children);
   children.forEach((child, index) => {
     if (child.tagName !== "P") return;
@@ -167,6 +233,7 @@ export function prepareWechatDelivery(source: HTMLElement, settings: DeliverySet
     heading.style.setProperty("line-height", "1.5");
     heading.style.setProperty("margin", "18px 0 10px");
   });
+  appendCollectedSources(body, relocated.sources, settings.ink);
   if (footer) exportRoot.append(footer);
   exportRoot.querySelectorAll("[data-copy-exclude]").forEach((node) => node.remove());
   exportRoot.querySelectorAll("[data-copy-body],[data-copy-footer]").forEach((node) => {
@@ -185,7 +252,8 @@ export function prepareWechatDelivery(source: HTMLElement, settings: DeliverySet
   if (timelineTextRisks.length) throw new Error(`发现 ${timelineTextRisks.length} 处行内缩放风险，已停止交付`);
 
   const warnings = [...settings.warnings];
-  if (removedCounters) warnings.push("已移除复制界面的引用计数；保留来源域名和现有链接，请核实原始报道。");
+  if (relocated.sources.length) warnings.push("已将零散引用归入文末参考资料，原稿及已有链接保留。");
+  if (relocated.missingIdentities) warnings.push("原稿含 +N 引用计数，但未必包含全部来源身份，请核对原始报道。");
   const brokenImages = Array.from(source.querySelectorAll<HTMLImageElement>("[data-copy-body] img"))
     .filter((image) => image.complete && !image.naturalWidth).length;
   if (brokenImages) warnings.push(`${brokenImages} 张图片在当前预览中加载失败，请检查原图地址`);
