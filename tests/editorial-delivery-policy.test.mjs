@@ -50,3 +50,16 @@ test("relocation recognizes badges, not ordinary domain prose", () => {
   assert.equal(policy.isCopiedCounterOnly("＋1"), true);
   assert.equal(policy.isCopiedCounterOnly("+1 吨"), false);
 });
+
+test("international industrial sources and multiple explicit badges", () => {
+  for (const domain of ["outokumpu.com", "nipponsteel.com", "jfe-steel.co.jp", "stahl.de", "eurofer.eu", "posco.co.kr", "acerinox.es"]) {
+    const badge = policy.findCopiedSourceBadge("行业数据。 " + domain + " +1");
+    assert.equal(badge.domain, domain);
+  }
+  const text = "前文。 example.net +1 stahl.de +2 后文。";
+  const last = policy.findCopiedSourceBadge(text);
+  assert.equal(last.domain, "stahl.de");
+  assert.equal(policy.findCopiedSourceBadge(text.slice(0,last.start)+text.slice(last.end)).domain,"example.net");
+  assert.equal(policy.findCopiedSourceBadge("增长 +1 吨"), null);
+  assert.equal(policy.findCopiedSourceBadge("请访问 jfe-steel.co.jp"), null);
+});

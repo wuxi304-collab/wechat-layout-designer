@@ -599,6 +599,8 @@ export default function Home() {
   const [importProgress, setImportProgress] = useState("");
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [toast, setToast] = useState("");
+  const [buildVersion, setBuildVersion] = useState("");
+  useEffect(() => { setBuildVersion(document.querySelector('meta[name="ssw-build"]')?.getAttribute("content")?.slice(0, 7) ?? ""); }, []);
   const [selected, setSelected] = useState<{ index: number; type: BlockType } | null>(null);
   const [capturedType, setCapturedType] = useState<BlockType | null>(null);
   const [syncedTypes, setSyncedTypes] = useState<BlockType[]>([]);
@@ -1085,11 +1087,11 @@ export default function Home() {
       const nextArticle = parseArticle(nextMarkdown);
       if (markdown.trim()) archive.checkpoint("粘贴前的稿件");
       setMarkdown(nextMarkdown);
-      setSourceEncoding(table ? `表格 · ${table.rows}行×${table.columns}列` : richMarkdown ? "富文本 · 加粗已保留" : "Unicode · 剪贴板文字");
-      setImportWarnings(table ? ["表格首行作为表头，请核对列名和数据" + (table.merged ? "；合并单元格已展开，空位保留" : "")] : !richMarkdown && !/\*\*[^*\n]+\*\*/.test(text) ? ["本次剪贴板仅含纯文字；若原文有加粗，请复制 Markdown 原稿"] : []);
+      setSourceEncoding(table ? `表格 · ${table.rows}行×${table.columns}列` : richMarkdown ? "富文本 · 链接或强调已保留" : "Unicode · 剪贴板文字");
+      setImportWarnings(table ? ["表格首行作为表头，请核对列名和数据" + (table.merged ? "；合并单元格已展开，空位保留" : "")] : !richMarkdown && !/\*\*[^*\n]+\*\*/.test(text) ? [richHtml ? "富文本与纯文本未能安全合并，已保留纯文本；请核对来源链接及强调格式" : "剪贴板未提供可用富文本；如需保留来源链接，请复制 Markdown 原稿"] : []);
       setSourceOpen(false);
       activateStage("编排");
-      notify(nextArticle.title === "未命名文章" ? "原稿已粘贴并编排，请补充文章标题" : richMarkdown ? `已粘贴并编排：${nextArticle.title} · 加粗已保留` : `已粘贴并编排：${nextArticle.title}${/\*\*[^*\n]+\*\*/.test(text) ? "" : " · 剪贴板未提供加粗格式"}`);
+      notify(nextArticle.title === "未命名文章" ? "原稿已粘贴并编排，请补充文章标题" : richMarkdown ? `已粘贴并编排：${nextArticle.title} · 链接或强调已保留` : `已粘贴并编排：${nextArticle.title}${/\*\*[^*\n]+\*\*/.test(text) ? "" : " · 请核对来源链接及格式"}`);
     } catch (reason) {
       notify(reason instanceof Error && !["NotAllowedError", "SecurityError"].includes(reason.name) ? reason.message : "浏览器拦截了剪贴板；请在系统设置中允许此浏览器读取粘贴内容");
     }
@@ -1521,6 +1523,7 @@ export default function Home() {
         </div>}
 
         {inspector === "步骤" && stage === "交付" && <div className="inspector-content editorial-stage-content editorial-delivery">
+          {buildVersion && <p className="editorial-quiet-note" data-build-version={buildVersion}>交付引擎版本：{buildVersion}</p>}
           <section className="design-score"><div className="score-ring"><strong>{auditSummary.blockers ? auditSummary.blockers : auditSummary.warnings}</strong><small>{auditSummary.blockers ? "项阻断" : "项风险"}</small></div><div><span>微信交付预检</span><p>{auditSummary.blockers ? "阻断问题处理前不能复制正文。" : auditSummary.warnings ? "仅本地检查：有风险待核对，微信实际粘贴未验证。" : "本地结构检查通过；真实微信粘贴仍须核验。"}</p></div></section>
           <div className="delivery-shortcuts" aria-label="微信标题与作者复制">
             <button type="button" className={copiedField === "标题" ? "copied" : ""} onClick={() => copyPlainField(article.title, "标题")}><Icon name={copiedField === "标题" ? "check" : "copy"} size={15}/><span><b>{copiedField === "标题" ? "标题已复制" : "01 复制标题"}</b><small>{article.title.length}/64 字</small></span></button>

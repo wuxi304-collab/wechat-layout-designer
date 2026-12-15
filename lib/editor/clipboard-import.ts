@@ -17,6 +17,18 @@ function createConverter() {
     filter: (node) => node.nodeName === "SPAN" && /font-weight\s*:\s*(?:bold|[6-9]00)\b/i.test((node as HTMLElement).getAttribute("style") ?? ""),
     replacement: (content) => `**${content}**`,
   });
+  // Preserve only URLs that the article renderer can safely represent.
+  turndown.addRule("safeClipboardLink", {
+    filter: "a",
+    replacement: (content, node) => {
+      const href = (node as HTMLElement).getAttribute("href")?.trim() ?? "";
+      try {
+        const url = new URL(href);
+        if (!["https:", "http:"].includes(url.protocol) || !content.trim()) return content;
+        return `[${content}](${url.href.replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
+      } catch { return content; }
+    },
+  });
   return turndown;
 }
 
@@ -30,12 +42,13 @@ function readableText(markdown: string) {
     .normalize("NFC");
 }
 
-/** A rich clipboard is useful only if it preserves the exact source text and adds emphasis. */
+/** Prefer richer clipboard data only when visible content matches. Source links
+ * are useful even when an article has no bold or other emphasis. */
 export function markdownFromRichClipboard(html: string, plainText: string) {
   if (!html || html.length > 2_000_000 || /\*\*[^*\n]+\*\*/.test(plainText)) return null;
-  if (!/<(?:strong|b)\b|font-weight\s*:\s*(?:bold|[6-9]00)\b/i.test(html)) return null;
+  if (!/<(?:strong|b|a)\b|font-weight\s*:\s*(?:bold|[6-9]00)\b/i.test(html)) return null;
   const markdown = createConverter().turndown(html).trim();
-  if (!/\*\*[^*\n]+\*\*/.test(markdown)) return null;
+  if (!/\*\*[^*\n]+\*\*/.test(markdown) && !/\[[^\]\n]+\]\(https?:\/\/[^)]+\)/i.test(markdown)) return null;
   if (readableText(markdown) !== readableText(plainText)) return null;
   return markdown;
 }

@@ -3,6 +3,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { findSourceMatches, isCompositionKey, toggleSourceAnnotation, readSourceHeadings, replaceSourceMatches, toggleSourceEmphasis, type SourceRange } from "@/lib/editor/source-navigation";
 import { sourceIsLiteral, spreadsheetFromClipboard, tableInsertion } from "@/lib/editor/spreadsheet-paste";
+import { markdownFromRichClipboard } from "@/lib/editor/clipboard-import";
 
 function revealRange(editor: HTMLTextAreaElement, range: SourceRange) {
   editor.focus({ preventScroll: true });
@@ -228,7 +229,17 @@ export function SourceWorkspace({ value, active = true, focusRange = null, onCha
       if (composing.current || sourceIsLiteral(value, event.currentTarget.selectionStart)) return;
       try {
         const table = spreadsheetFromClipboard(event.clipboardData.getData("text/plain"), event.clipboardData.getData("text/html"));
-        if (!table) return;
+        if (!table) {
+          const rich = markdownFromRichClipboard(event.clipboardData.getData("text/html"), event.clipboardData.getData("text/plain"));
+          if (!rich) return;
+          event.preventDefault();
+          const start = event.currentTarget.selectionStart, end = event.currentTarget.selectionEnd;
+          rangeBeforeInput.current = { start, end };
+          const next = value.slice(0, start) + rich + value.slice(end);
+          onCheckpoint?.(); commit(next, { start: start + rich.length, end: start + rich.length });
+          setHint("已保留富文本的来源链接或强调格式，可一次撤销。");
+          return;
+        }
         event.preventDefault();
         rangeBeforeInput.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd };
         const next = tableInsertion(value, rangeBeforeInput.current.start, rangeBeforeInput.current.end, table.markdown);

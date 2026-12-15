@@ -133,6 +133,7 @@ function relocateCopiedSources(root: HTMLElement): { sources: CollectedSource[];
       range.setStart(start.node, suffix.start - start.start);
       range.setEnd(last.node, Math.min(suffix.end, last.end) - last.start);
       range.deleteContents();
+      block.querySelectorAll("a,span,strong,b,em,i").forEach((node) => { if (!node.textContent?.trim() && !node.querySelector("img,svg,br")) node.remove(); });
       localSources.unshift({ domain: suffix.domain, url });
     }
     if (localSources.length && !block.textContent?.trim() && !block.querySelector("img")) block.remove();
@@ -142,8 +143,17 @@ function relocateCopiedSources(root: HTMLElement): { sources: CollectedSource[];
 }
 
 function appendCollectedSources(body: HTMLElement, sources: CollectedSource[], ink: string) {
-  if (!sources.length) return;
   const existing = body.querySelector<HTMLElement>('section[aria-label="参考资料"]');
+  // Preserve actual bibliography URLs even if WeChat strips clickable anchors.
+  existing?.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((anchor) => {
+    const href = anchor.getAttribute("href") ?? "";
+    if (!/^https?:\/\//i.test(href) || (anchor.textContent ?? "").includes(href)) return;
+    const line = body.ownerDocument.createElement("span");
+    line.textContent = href;
+    line.style.cssText = "font-size:12px;line-height:1.5;color:#68737c;overflow-wrap:anywhere;";
+    anchor.append(body.ownerDocument.createElement("br"), line);
+  });
+  if (!sources.length) return;
   const existingLinks = new Set(Array.from(existing?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []).map((link) => link.href));
   const canonical = (url: string) => { try { return new URL(url).href; } catch { return url; } };
   const unique = new Map<string, CollectedSource>();

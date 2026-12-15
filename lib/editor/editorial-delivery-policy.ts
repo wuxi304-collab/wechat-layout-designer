@@ -1,6 +1,6 @@
 /** Narrow, reversible display normalization for copied editorial prose. Raw drafts remain unchanged. */
 // Match only a domain followed by a copy-generated count, not ordinary +1 arithmetic.
-const domain = String.raw`(?:[a-z0-9-]+\.)+(?:com|cn|org|net|edu|gov|io)(?:\.[a-z]{2})?`;
+const domain = String.raw`(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|org|net|edu|gov|io|info|biz|news|steel|site|online|tech|world|[a-z]{2})(?:\.[a-z]{2})?`;
 const counter = String.raw`[ \t\u00a0\u202f\u3000\u200b]*(?:\\?[+＋])[ \t\u00a0\u202f\u3000\u200b]*\d{1,3}(?=$|[\s。；，、！？)\]）])`;
 const visiblePattern = () => new RegExp("("+domain+")("+counter+")", "gi");
 const markdownPattern = () => new RegExp("(\\["+domain+"\\]\\(https?:\\/\\/[^\\n)]+\\)|\\*\\*"+domain+"\\*\\*|"+domain+")("+counter+")", "gi");
