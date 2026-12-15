@@ -20,12 +20,12 @@ export function WechatHtmlDialog({ delivery, filename, onClose }: {
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
-  async function copyRich() {
+  async function copyRich(mode: "auto" | "selection" = "auto") {
     try {
-      await writeRichClipboard(delivery.html, delivery.plainText, dialogRef.current);
-      setStatus("富文本已复制。在微信公众号正文区直接粘贴，再打开草稿预览核对。");
+      const method = await writeRichClipboard(delivery.html, delivery.plainText, dialogRef.current, mode);
+      setStatus(`${method === "clipboard" ? "HTML 剪贴板" : "富文本选区"}已写入，实际微信格式未验证。请普通粘贴，再打开草稿预览核对。`);
     } catch {
-      setStatus("浏览器未允许富文本复制。可下载 HTML，在桌面浏览器打开后选中正文复制。");
+      setStatus("当前复制路径失败。请点击另一种复制方式重新尝试；也可下载 HTML 后在桌面浏览器选中正文复制。");
     }
   }
 
@@ -45,7 +45,8 @@ export function WechatHtmlDialog({ delivery, filename, onClose }: {
     </header>
     <p className="wechat-html-instructions">标题、作者分别填写。点击「复制微信富文本」，到公众号后台正文区普通粘贴。预览与复制使用同一份正文。</p>
     <div className="wechat-html-actions">
-      <button type="button" className="wechat-html-primary" onClick={copyRich}>复制微信富文本</button>
+      <button type="button" className="wechat-html-primary" onClick={() => copyRich()}>复制微信富文本</button>
+      <button type="button" onClick={() => copyRich("selection")}>兼容选区复制</button>
       <button type="button" onClick={() => {
         try { downloadWechatDelivery(delivery, filename, dialogRef.current); setStatus("已发起 HTML 下载。"); }
         catch { setStatus("HTML 下载失败，请重试。"); }

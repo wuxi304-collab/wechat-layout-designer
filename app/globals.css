@@ -10107,3 +10107,10 @@ body { font-weight: 400; }
     border-radius: 14px;
   }
 }
+
+/* P0 delivery: one-row touch navigation and clear numeric hierarchy. */
+.article-body .selectable-block > p.manuscript-metric { font-size: 28px !important; line-height: 1.35 !important; font-weight: 700 !important; }
+@media (max-width: 760px) {
+  .studio-shell.mobile-pane-inspector .inspector-tabs { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; height: 54px !important; }
+  .studio-shell.mobile-pane-inspector .inspector-tabs button { flex: 1 0 64px !important; min-width: 64px !important; white-space: nowrap; }
+}

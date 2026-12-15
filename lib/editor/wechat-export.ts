@@ -1,3 +1,4 @@
+import { isRepeatedByline, isStandaloneMetric } from "./editorial-delivery-policy";
 import { applyWechatTimelineTextSafety, findWechatFlowLayoutRisks, findWechatTimelineTextRisks, inlineWechatSafeStyles } from "./wechat-adapter";
 
 type DeliverySettings = {
@@ -94,11 +95,35 @@ export function prepareWechatDelivery(source: HTMLElement, settings: DeliverySet
   exportRoot.lang = "zh-CN";
   const flowStyles = `display:block;width:100%;max-width:100%;margin:0;padding:0;color:${settings.ink};background:#fff;box-sizing:border-box;font-family:${settings.bodyFont};font-size:${settings.fontSize}px;line-height:${settings.lineHeight};word-break:normal;overflow-wrap:anywhere;`;
   exportRoot.style.cssText = flowStyles;
-  const byline = source.ownerDocument.createElement("p");
-  byline.textContent = `主编：${settings.author}`;
-  byline.style.cssText = `margin:0 0 30px;padding:0 0 14px;border-bottom:1px solid ${settings.accent}33;color:${settings.accent};font-family:${settings.uiFont};font-size:14px;font-weight:600;line-height:1.7;letter-spacing:.01em;text-align:left;`;
+  // 标题、作者由微信独立字段填写；正文不再自动追加同一署名。
+  const firstBodyChild = body.firstElementChild;
+  if (firstBodyChild?.tagName === "P" && isRepeatedByline(firstBodyChild.textContent ?? "", settings.author)) firstBodyChild.remove();
   body.style.cssText = flowStyles;
-  exportRoot.append(byline, body);
+  exportRoot.append(body);
+  // 核心语义在交付 HTML 内直接声明，不依赖预览容器、外部样式或主题选择壳。
+  Array.from(body.children).forEach((child) => {
+    if (child.tagName !== "P") return;
+    const p = child as HTMLElement;
+    const content = p.textContent?.trim() ?? "";
+    p.style.setProperty("margin", "0 0 12px");
+    p.style.setProperty("line-height", String(settings.lineHeight));
+    if (isStandaloneMetric(content)) {
+      p.style.setProperty("font-size", "28px");
+      p.style.setProperty("font-weight", "700");
+      p.style.setProperty("color", settings.accent);
+      p.style.setProperty("line-height", "1.35");
+    } else if (/^(?:数据来源|资料来源|图片来源|来源)\s*[：:]/.test(content)) {
+      p.style.setProperty("font-size", "13px");
+      p.style.setProperty("color", "#68737c");
+    }
+  });
+  body.querySelectorAll<HTMLElement>("h2,h3").forEach((heading) => {
+    heading.style.setProperty("font-size", heading.tagName === "H2" ? "20px" : "18px");
+    heading.style.setProperty("font-weight", "700");
+    heading.style.setProperty("color", settings.ink);
+    heading.style.setProperty("line-height", "1.5");
+    heading.style.setProperty("margin", "18px 0 10px");
+  });
   if (footer) exportRoot.append(footer);
   exportRoot.querySelectorAll("[data-copy-exclude]").forEach((node) => node.remove());
   exportRoot.querySelectorAll("[data-copy-body],[data-copy-footer]").forEach((node) => {

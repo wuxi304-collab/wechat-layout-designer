@@ -31,6 +31,7 @@ import { detectPlainTextTitle } from "@/lib/editor/title-detection";
 import { closesFence, findMarkdownTitle, readAtxHeading, readFence, readMarkdownListItem, readMarkdownTable, readSetextHeading } from "@/lib/editor/markdown-structure";
 import { importDocumentFile } from "@/lib/editor/document-import";
 import { readSourceLineRanges, type SourceRange } from "@/lib/editor/source-navigation";
+import { isRepeatedByline, isEditorialHeading, isStandaloneMetric, normalizeCopiedCitationCounter } from "@/lib/editor/editorial-delivery-policy";
 import { writeRichClipboard } from "@/lib/editor/wechat-adapter";
 import { auditWechatArticle, summarizeWechatAudit, type WechatAuditIssue } from "@/lib/editor/wechat-audit";
 import { prepareWechatDelivery, type WechatDelivery } from "@/lib/editor/wechat-export";
@@ -497,6 +498,7 @@ function parseArticle(markdown: string) {
       author = frontMatterAuthor || authorLine[1].trim();
       continue;
     }
+    if (!blocks.length && !paragraph.length && isRepeatedByline(plainInline(line), author)) continue;
     const reference = line.match(/^\[((?!\^)[^\]]+)\]:\s*(https?:\/\/\S+?)(?:\s+["“](.*?)["”])?\s*$/);
     if (reference) {
       flush();
@@ -523,6 +525,11 @@ function parseArticle(markdown: string) {
       flush();
       blocks.push({ type: heading.level <= 2 ? "heading" : "subheading", text: heading.text, sourceRange: sourceSpan(lineIndex, lineIndex + (setext ? 1 : 0)) });
       if (setext) lineIndex++;
+      continue;
+    }
+    if (isEditorialHeading(plainInline(line)) && !lines[lineIndex + 1]?.trim()) {
+      flush();
+      blocks.push({ type: "heading", text: line, sourceRange: sourceSpan(lineIndex, lineIndex) });
       continue;
     }
     if (/^(?:-{3,}|_{3,}|\*{3,})$/.test(line)) { flush(); blocks.push({ type: "divider", sourceRange: sourceSpan(lineIndex, lineIndex) }); continue; }
@@ -552,7 +559,7 @@ function parseArticle(markdown: string) {
     const explicitBreak = rawLine.endsWith("  ") || /(?<!\\)\\$/.test(rawLine);
     if (paragraphBegin < 0) paragraphBegin = lineIndex;
     paragraphLast = lineIndex;
-    paragraph.push(explicitBreak ? line.replace(/(?<!\\)\\$/, "") + "<br>" : line);
+    paragraph.push(normalizeCopiedCitationCounter(explicitBreak ? line.replace(/(?<!\\)\\$/, "") + "<br>" : line));
   }
   if (codeFence) blocks.push({ type: "code", language: codeFence.language, code: codeFence.lines.join("\n"), sourceRange: sourceSpan(codeFence.startLine, lines.length - 1) });
   flush();
@@ -572,8 +579,8 @@ export default function Home() {
   const [mobilePane, setMobilePane] = useState<MobilePane>("inspector");
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [preview, setPreview] = useState<"phone" | "desktop">("phone");
-  const [fontSize, setFontSize] = useState(18);
-  const [lineHeight, setLineHeight] = useState(1.94);
+  const [fontSize, setFontSize] = useState(16);
+  const [lineHeight, setLineHeight] = useState(1.8);
   const [fontProfile, setFontProfile] = useState<FontProfile>("classic");
   const [titleScale, setTitleScale] = useState(1);
   const [articleTracking, setArticleTracking] = useState(0.008);
@@ -1262,11 +1269,11 @@ export default function Home() {
     const delivery = buildDelivery();
     if (!delivery) return;
     try {
-      await writeRichClipboard(delivery.html, delivery.plainText);
-      notify("富文本正文已复制，请粘贴到公众号正文并预览核对");
+      const method = await writeRichClipboard(delivery.html, delivery.plainText);
+      notify(`${method === "clipboard" ? "HTML 剪贴板" : "富文本选区"}已写入；微信实际格式未验证，请粘贴并预览`);
     } catch {
       setHtmlDelivery(delivery);
-      notify("无法写入富文本剪贴板，请尝试下载 HTML");
+      notify("富文本剪贴板写入失败，请在交付窗口尝试选区复制或下载 HTML");
     }
   }
 
@@ -1410,7 +1417,7 @@ export default function Home() {
             <section {...selectProps(-1, "title")} data-copy-exclude="wechat"><div className="article-title-block"><span className="article-eyebrow">{currentMarkdownStyle.name}</span><h1>{article.title}</h1>{article.subtitle && <p>{article.subtitle}</p>}<div className="article-byline"><span>主编：{article.author}</span><i/></div></div></section>
             <div className="article-body" data-copy-body>
               {article.blocks.map((block, index) => {
-                if (block.type === "paragraph") return <div {...selectProps(index, "paragraph")} key={`${block.type}-${index}`}><p className={index === firstParagraphIndex ? "manuscript-lead" : undefined}>{renderInline(block.text)}</p></div>;
+                if (block.type === "paragraph") return <div {...selectProps(index, "paragraph")} key={`${block.type}-${index}`}><p className={isStandaloneMetric(plainInline(block.text)) ? "manuscript-metric" : index === firstParagraphIndex ? "manuscript-lead" : undefined}>{renderInline(block.text)}</p></div>;
                 if (block.type === "heading") {
                   const style = currentMarkdownStyle.components.heading;
                   const hasNumber = /^(?:[一二三四五六七八九十百]+[、．.]|\d+[.)、．]\s*|[（(][一二三四五六七八九十\d]+[）)])/u.test(plainInline(block.text));
@@ -1514,7 +1521,7 @@ export default function Home() {
         </div>}
 
         {inspector === "步骤" && stage === "交付" && <div className="inspector-content editorial-stage-content editorial-delivery">
-          <section className="design-score"><div className="score-ring"><strong>{auditSummary.blockers ? auditSummary.blockers : auditSummary.warnings}</strong><small>{auditSummary.blockers ? "项阻断" : "项风险"}</small></div><div><span>微信交付预检</span><p>{auditSummary.blockers ? "阻断问题处理前不能复制正文。" : auditSummary.warnings ? "可交付，但需要核对风险项。" : "本地结构检查通过；真实微信粘贴仍须核验。"}</p></div></section>
+          <section className="design-score"><div className="score-ring"><strong>{auditSummary.blockers ? auditSummary.blockers : auditSummary.warnings}</strong><small>{auditSummary.blockers ? "项阻断" : "项风险"}</small></div><div><span>微信交付预检</span><p>{auditSummary.blockers ? "阻断问题处理前不能复制正文。" : auditSummary.warnings ? "仅本地检查：有风险待核对，微信实际粘贴未验证。" : "本地结构检查通过；真实微信粘贴仍须核验。"}</p></div></section>
           <div className="delivery-shortcuts" aria-label="微信标题与作者复制">
             <button type="button" className={copiedField === "标题" ? "copied" : ""} onClick={() => copyPlainField(article.title, "标题")}><Icon name={copiedField === "标题" ? "check" : "copy"} size={15}/><span><b>{copiedField === "标题" ? "标题已复制" : "01 复制标题"}</b><small>{article.title.length}/64 字</small></span></button>
             <button type="button" className={copiedField === "作者" ? "copied" : ""} onClick={() => copyPlainField(article.author, "作者")}><Icon name={copiedField === "作者" ? "check" : "copy"} size={15}/><span><b>{copiedField === "作者" ? "作者已复制" : "02 复制作者"}</b><small>{article.author.length}/8 字</small></span></button>

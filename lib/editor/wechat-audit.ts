@@ -1,3 +1,4 @@
+import { hasCopiedCitationCounter } from "./editorial-delivery-policy";
 import type { SourceRange } from "./source-navigation";
 
 export type WechatAuditSeverity = "blocker" | "warning";
@@ -70,6 +71,12 @@ export function auditWechatArticle(input: WechatAuditInput): WechatAuditIssue[] 
     id: `import-${index}`, severity: "warning", message,
     action: "返回原稿核对导入内容，不要凭预览推断解析正确。",
   }));
+
+  if (hasCopiedCitationCounter(input.markdown)) append({
+    id: "copied-citation-counter", severity: "warning",
+    message: "发现复制来源域名的 +N 引用计数，交付时转换为待核来源说明",
+    action: "请补齐原始报道链接；不得把域名或引用计数当作已核实的资料。",
+  });
 
   if (input.unclosedFence) append({
     id: "unclosed-fence", severity: "warning",
