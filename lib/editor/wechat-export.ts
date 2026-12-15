@@ -1,4 +1,4 @@
-import { findCopiedSourceSuffix, isCopiedCounterOnly, isMetricLabel, isRepeatedByline, isStandaloneMetric } from "./editorial-delivery-policy";
+import { findCopiedSourceBadge, isCopiedCounterOnly, isMetricLabel, isRepeatedByline, isStandaloneMetric } from "./editorial-delivery-policy";
 import { applyWechatTimelineTextSafety, findWechatFlowLayoutRisks, findWechatTimelineTextRisks, inlineWechatSafeStyles } from "./wechat-adapter";
 
 type DeliverySettings = {
@@ -79,54 +79,64 @@ ${fragment}
 
 type CollectedSource = { domain: string; url?: string };
 
+/** Text offsets include visual line breaks without destroying inline markup. */
+function readCitationText(block: HTMLElement) {
+  const segments: { node: Text; start: number; end: number }[] = [];
+  let text = "";
+  function visit(node: Node) {
+    if (node.nodeType === 3) {
+      const value = (node as Text).data;
+      if (value.length) segments.push({ node: node as Text, start: text.length, end: text.length + value.length });
+      text += value;
+    } else if ((node as Element).nodeName === "BR") text += " ";
+    else node.childNodes.forEach(visit);
+  }
+  visit(block);
+  return { text, segments };
+}
+
 function relocateCopiedSources(root: HTMLElement): { sources: CollectedSource[]; missingIdentities: boolean } {
   const sources: CollectedSource[] = [];
   let missingIdentities = false;
-  const blocks = Array.from(root.children).filter((node): node is HTMLElement => node.tagName === "P");
+  const blocks = Array.from(root.querySelectorAll<HTMLElement>("p,li,blockquote,figcaption"))
+    .filter((block) => !block.closest('pre,code,[aria-label="参考资料"],[aria-label="文末注释"]')
+      && !block.querySelector("p,li,blockquote,figcaption,code,pre"));
   for (const block of blocks) {
-    // Formal source captions and inline code are intentionally preserved.
-    if (!root.contains(block) || block.querySelector("code") || /^(?:数据来源|资料来源|图片来源|来源)\s*[：:]/.test(block.textContent?.trim() ?? "")) continue;
-    const walker = block.ownerDocument.createTreeWalker(block, 4);
-    const nodes: Text[] = [];
-    let next: Node | null;
-    while ((next = walker.nextNode())) nodes.push(next as Text);
-    const text = nodes.map((node) => node.data).join("");
-    const suffix = findCopiedSourceSuffix(text);
-    if (!suffix) continue;
-    // Recover the actual link from the DOM; a bare domain never becomes an invented article URL.
-    let url: string | undefined;
-    let offset = 0;
-    let start: { node: Text; offset: number } | undefined;
-    let end: { node: Text; offset: number } | undefined;
-    for (const node of nodes) {
-      const limit = offset + node.data.length;
-      if (suffix.start >= offset && suffix.start < limit && !start) start = { node, offset: suffix.start - offset };
-      if (suffix.end > offset && suffix.end <= limit && !end) end = { node, offset: suffix.end - offset };
-      if (limit > suffix.start && offset < suffix.end) {
-        const link = node.parentElement?.closest("a")?.getAttribute("href");
-        if (link && /^https?:\/\//i.test(link)) {
-          try {
-            const parsed = new URL(link);
-            const host = parsed.hostname.toLowerCase();
-            if (host === suffix.domain || host.endsWith("." + suffix.domain) || suffix.domain.endsWith("." + host)) url ??= parsed.href;
-          } catch { /* invalid URL is not a source link */ }
-        }
+    if (!root.contains(block) || /^(?:数据来源|资料来源|图片来源|来源)\s*[：:]/.test(block.textContent?.trim() ?? "")) continue;
+    const localSources: CollectedSource[] = [];
+    // Recompute offsets after every removal; never reuse a mutated DOM Range.
+    for (let guard = 0; guard < 100; guard++) {
+      const { text, segments } = readCitationText(block);
+      const suffix = findCopiedSourceBadge(text);
+      if (!suffix) break;
+      const start = segments.find((part) => suffix.start >= part.start && suffix.start < part.end);
+      const last = [...segments].reverse().find((part) => suffix.end > part.start && suffix.end <= part.end)
+        ?? [...segments].reverse().find((part) => part.end <= suffix.end && part.end > suffix.start);
+      if (!start || !last) break;
+      let url: string | undefined;
+      for (const part of segments) {
+        if (part.end <= suffix.start || part.start >= suffix.end) continue;
+        const link = part.node.parentElement?.closest("a")?.getAttribute("href");
+        if (!link || !/^https?:\/\//i.test(link)) continue;
+        try {
+          const host = new URL(link).hostname.toLowerCase();
+          if (host === suffix.domain || host.endsWith("." + suffix.domain) || suffix.domain.endsWith("." + host)) url ??= link;
+        } catch { /* preserve only valid URLs */ }
       }
-      offset = limit;
+      const sibling = block.nextElementSibling;
+      if (!suffix.hasCounter && sibling?.tagName === "P" && isCopiedCounterOnly(sibling.textContent ?? "")) {
+        sibling.remove();
+        missingIdentities = true;
+      }
+      if (suffix.hasCounter) missingIdentities = true;
+      const range = block.ownerDocument.createRange();
+      range.setStart(start.node, suffix.start - start.start);
+      range.setEnd(last.node, Math.min(suffix.end, last.end) - last.start);
+      range.deleteContents();
+      localSources.unshift({ domain: suffix.domain, url });
     }
-    if (!start || !end) continue;
-    const sibling = block.nextElementSibling;
-    if (!suffix.hasCounter && sibling?.tagName === "P" && isCopiedCounterOnly(sibling.textContent ?? "")) {
-      sibling.remove();
-      missingIdentities = true;
-    }
-    if (suffix.hasCounter) missingIdentities = true;
-    const range = block.ownerDocument.createRange();
-    range.setStart(start.node, start.offset);
-    range.setEnd(end.node, end.offset);
-    range.deleteContents();
-    if (!block.textContent?.trim() && !block.querySelector("img")) block.remove();
-    sources.push({ domain: suffix.domain, url });
+    if (localSources.length && !block.textContent?.trim() && !block.querySelector("img")) block.remove();
+    sources.push(...localSources);
   }
   return { sources, missingIdentities };
 }
@@ -135,15 +145,14 @@ function appendCollectedSources(body: HTMLElement, sources: CollectedSource[], i
   if (!sources.length) return;
   const existing = body.querySelector<HTMLElement>('section[aria-label="参考资料"]');
   const existingLinks = new Set(Array.from(existing?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []).map((link) => link.href));
+  const canonical = (url: string) => { try { return new URL(url).href; } catch { return url; } };
   const unique = new Map<string, CollectedSource>();
   for (const item of sources) {
-    if (item.url && existingLinks.has(item.url)) continue;
-    if (!item.url && Array.from(existingLinks).some((link) => {
-      try { return new URL(link).hostname.toLowerCase() === item.domain; } catch { return false; }
-    })) continue;
-    if (item.url) unique.delete(item.domain);
-    else if (Array.from(unique.values()).some((source) => source.domain === item.domain && source.url)) continue;
-    unique.set(item.url ?? item.domain, item);
+    // A domain-only record does not prove which article it came from. Never
+    // silently replace it with a different article from that same publisher.
+    const key = item.url ? canonical(item.url) : item.domain;
+    if (item.url && existingLinks.has(key)) continue;
+    unique.set(key, item);
   }
   if (!unique.size) return;
   const doc = body.ownerDocument;
@@ -162,7 +171,7 @@ function appendCollectedSources(body: HTMLElement, sources: CollectedSource[], i
     if (item.url) {
       const link = doc.createElement("a");
       link.href = item.url;
-      link.textContent = item.domain;
+      link.textContent = item.url;
       link.style.cssText = "color:#465b70;text-decoration:underline;";
       p.append(link);
     } else {

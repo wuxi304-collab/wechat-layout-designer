@@ -1333,7 +1333,7 @@ export default function Home() {
           <button className="icon-button" aria-label="恢复上一版本" onClick={restoreVersion}><Icon name="undo"/></button>
           <button className="icon-button" aria-label="查看恢复记录" onClick={() => setHistoryOpen(true)}><Icon name="history"/></button>
           <span className="top-divider"/>
-          <button type="button" className="mobile-surface-toggle" onClick={toggleMobileSurface}><Icon name={mobilePane === "canvas" ? "style" : stage === "封面" ? "assets" : "document"} size={15}/>{mobilePane === "canvas" ? "返回步骤" : stage === "封面" ? "看封面" : "看正文"}</button>
+          <button type="button" className="mobile-surface-toggle" onClick={stage === "交付" && mobilePane !== "canvas" ? openWechatHtml : toggleMobileSurface}><Icon name={mobilePane === "canvas" ? "style" : stage === "封面" ? "assets" : "document"} size={15}/>{mobilePane === "canvas" ? "返回步骤" : stage === "封面" ? "看封面" : stage === "交付" ? "看交付正文" : "看正文"}</button>
           <button className="quiet-action" onClick={() => activateStage("编排")}><Icon name="structure" size={15}/>阅读编排</button>
           <button className="primary-action" onClick={() => activateStage("交付")}><span className="delivery-label-desktop">交付检查</span><span className="delivery-label-mobile">检查</span><Icon name="publish" size={16}/></button>
         </div>

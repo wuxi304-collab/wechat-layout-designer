@@ -56,3 +56,12 @@ export function findCopiedSourceSuffix(text: string): { start: number; end: numb
 export function isCopiedCounterOnly(text: string): boolean {
   return /^[\s\u200b]*\\?[+＋][\s\u200b]*\d{1,3}[\s\u200b]*$/.test(text);
 }
+
+/** Prefer explicit copy badges, even inside a paragraph. Otherwise use the
+ * conservative standalone/trailing-domain heuristic. */
+export function findCopiedSourceBadge(text: string): { start: number; end: number; domain: string; hasCounter: boolean } | null {
+  const matches = Array.from(text.matchAll(new RegExp("(^|[\\s。！？；，、])("+domain+")("+counter+")", "gi")));
+  const match = matches.at(-1);
+  if (!match) return findCopiedSourceSuffix(text);
+  return { start: (match.index ?? 0) + match[1].length, end: (match.index ?? 0) + match[0].length, domain: match[2].toLowerCase(), hasCounter: true };
+}
