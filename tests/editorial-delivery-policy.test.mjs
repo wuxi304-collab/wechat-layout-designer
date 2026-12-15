@@ -8,7 +8,7 @@ const policy = await import("data:text/javascript;base64," + Buffer.from(js).toS
 test("copied citations retain the real domain without pretending a verified URL", () => {
   const input = "增幅12.9%。 m.mysteel.com +1";
   assert.equal(policy.hasCopiedCitationCounter(input), true);
-  assert.equal(policy.normalizeCopiedCitationCounter(input), "增幅12.9%。 （来源域名：m.mysteel.com，原文链接待核）");
+  assert.equal(policy.normalizeCopiedCitationCounter(input), "增幅12.9%。 m.mysteel.com");
   assert.equal(policy.normalizeCopiedCitationCounter("增长 +1 吨"), "增长 +1 吨");
 });
 test("only exact bylines match; prose is retained", () => {
@@ -22,4 +22,17 @@ test("Chinese chapter and numeric labels are distinct", () => {
   assert.equal(policy.isStandaloneMetric("140.7万吨"), true);
   assert.equal(policy.isStandaloneMetric("12.9%"), true);
   assert.equal(policy.isStandaloneMetric("预计增幅12.9%"), false);
+});
+
+test("rich source links and escaped counters are preserved without UI noise", () => {
+  const link = "[m.mysteel.com](https://m.mysteel.com/news/123)";
+  for (const suffix of [" +1", " \\+1", "\u00a0＋1"]) {
+    assert.equal(policy.hasCopiedCitationCounter(link + suffix), true);
+    assert.equal(policy.normalizeCopiedCitationCounter(link + suffix), link);
+  }
+  assert.equal(policy.normalizeCopiedCitationCounter("**m.mysteel.com** +1"), "**m.mysteel.com**");
+  assert.deepEqual(policy.copiedCitationCounterRanges("m.mysteel.com +1"), [{start:13,end:16}]);
+  assert.equal(policy.isMetricLabel("2026年预计产量"), true);
+  assert.equal(policy.isMetricLabel("同比增长"), true);
+  assert.equal(policy.isMetricLabel("市场增长仍然面临挑战。"), false);
 });

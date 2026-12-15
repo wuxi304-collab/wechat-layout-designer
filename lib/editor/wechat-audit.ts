@@ -74,7 +74,7 @@ export function auditWechatArticle(input: WechatAuditInput): WechatAuditIssue[] 
 
   if (hasCopiedCitationCounter(input.markdown)) append({
     id: "copied-citation-counter", severity: "warning",
-    message: "发现复制来源域名的 +N 引用计数，交付时转换为待核来源说明",
+    message: "发现复制来源域名的 +N 引用计数，交付时移除计数并保留来源",
     action: "请补齐原始报道链接；不得把域名或引用计数当作已核实的资料。",
   });
 

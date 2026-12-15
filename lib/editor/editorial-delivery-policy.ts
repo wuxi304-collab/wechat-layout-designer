@@ -1,13 +1,29 @@
 /** Narrow, reversible display normalization for copied editorial prose. Raw drafts remain unchanged. */
-const copiedDomainCounter = /(^|[\s\u3000])((?:[a-z0-9-]+\.)+(?:com|cn|org|net|edu|gov|io)(?:\.[a-z]{2})?)[ \u00a0]+\+[ \u00a0]*\d{1,3}(?=$|[\s。；，、！？])/gi;
+// Match only a domain followed by a copy-generated count, not ordinary +1 arithmetic.
+const domain = String.raw`(?:[a-z0-9-]+\.)+(?:com|cn|org|net|edu|gov|io)(?:\.[a-z]{2})?`;
+const counter = String.raw`[ \t\u00a0\u202f\u3000\u200b]*(?:\\?[+＋])[ \t\u00a0\u202f\u3000\u200b]*\d{1,3}(?=$|[\s。；，、！？)\]）])`;
+const visiblePattern = () => new RegExp("("+domain+")("+counter+")", "gi");
+const markdownPattern = () => new RegExp("(\\["+domain+"\\]\\(https?:\\/\\/[^\\n)]+\\)|\\*\\*"+domain+"\\*\\*|"+domain+")("+counter+")", "gi");
 
 export function hasCopiedCitationCounter(text: string): boolean {
-  return new RegExp(copiedDomainCounter.source, copiedDomainCounter.flags).test(text);
+  return markdownPattern().test(text) || visiblePattern().test(text);
 }
 
 export function normalizeCopiedCitationCounter(text: string): string {
-  return text.replace(copiedDomainCounter, (_match, prefix: string, domain: string) =>
-    prefix + "（来源域名：" + domain + "，原文链接待核）");
+  // Keep the source and its hyperlink, remove only the UI counter.
+  return text.replace(markdownPattern(), (_match, source: string) => source);
+}
+
+export function copiedCitationCounterRanges(text: string): { start: number; end: number }[] {
+  return Array.from(text.matchAll(visiblePattern()), (match) => ({
+    start: (match.index ?? 0) + match[1].length,
+    end: (match.index ?? 0) + match[0].length,
+  }));
+}
+
+export function isMetricLabel(text: string): boolean {
+  return text.length <= 32 && !/[。！？；：]$/.test(text) &&
+    /(?:产量|产能|销量|需求量|库存|增幅|增速|增长|下降|同比|环比|价格|利润|占比|交付量|出口量|进口量|新增量|增加量|增长率|利用率|市场份额)$/.test(text.trim());
 }
 
 export function isRepeatedByline(line: string, author: string): boolean {
