@@ -41,6 +41,15 @@ jobs:
           path: test-artifacts/wechat-reference/
       - name: Build static site
         run: npm run build:pages
+      - name: Full Pages application and clipboard regression
+        run: node --test tests/wechat-pages-e2e.test.mjs
+      - name: Retain complete application evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wechat-pages-e2e-evidence
+          path: test-artifacts/wechat-pages/
+          if-no-files-found: warn
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
